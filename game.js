@@ -752,27 +752,50 @@ function updateAI(dt){
   // Ausweich-Steuerung um Möbel: von der nächsten Kante weg, Stärke proportional zur Nähe
   // (verhindert Hängenbleiben/Zittern an länglichen Wänden, das durch zentrumsbasierte Berechnung entstand)
   let moveX=dx, moveY=dy;
-  const influence = 58;
+  const influence = 62;
   for(const f of room.furniture){
     const cx = Math.max(f.x, Math.min(ai.x, f.x+f.w));
     const cy = Math.max(f.y, Math.min(ai.y, f.y+f.h));
     const edx = ai.x-cx, edy = ai.y-cy;
     const edd = Math.hypot(edx,edy);
     if(edd < influence){
-      const strength = (1 - edd/influence) * 1.3;
-      if(edd > 0.001){ moveX += edx/edd*strength; moveY += edy/edd*strength; }
-      else { moveX += 1*strength; }
+      const closeness = 1 - edd/influence;
+      const rdx = edd>0.001 ? edx/edd : 1, rdy = edd>0.001 ? edy/edd : 0;
+      // Wie stark zeigt die Wunschrichtung ins Hindernis hinein?
+      const towardObstacle = -(dx*rdx + dy*rdy);
+      if(towardObstacle > 0.1){
+        // Ziel liegt hinter dem Hindernis: seitlich daran vorbeigleiten statt dagegen zu drücken
+        const tanAx=-rdy, tanAy=rdx, tanBx=rdy, tanBy=-rdx;
+        const useA = (dx*tanAx+dy*tanAy) > (dx*tanBx+dy*tanBy);
+        const tanx = useA?tanAx:tanBx, tany = useA?tanAy:tanBy;
+        moveX += tanx*closeness*1.5 + rdx*closeness*0.5;
+        moveY += tany*closeness*1.5 + rdy*closeness*0.5;
+      } else {
+        moveX += rdx*closeness*1.2;
+        moveY += rdy*closeness*1.2;
+      }
     }
   }
   const mlen=Math.hypot(moveX,moveY)||1;
   moveX/=mlen; moveY/=mlen;
 
   ai.dir = moveX<0?"left":"right";
+  const oldX=ai.x, oldY=ai.y;
   const nx = ai.x + moveX*speed*dt;
   const ny = ai.y + moveY*speed*dt;
   const res = collideFurniture(ai,nx,ny);
   ai.x=res.x; ai.y=res.y;
   ai.phase += dt*6;
+
+  // Sicherheitsnetz: wenn trotz Ausweichsteuerung kaum Bewegung stattfindet, seitlich rausschubsen
+  const moved = Math.hypot(ai.x-oldX, ai.y-oldY);
+  ai.stuckTimer = (moved < speed*dt*0.2) ? (ai.stuckTimer||0)+dt : 0;
+  if(ai.stuckTimer > 0.5){
+    const kickAngle = Math.atan2(dy,dx) + (Math.random()<0.5?1:-1)*Math.PI/2;
+    const kicked = collideFurniture(ai, ai.x+Math.cos(kickAngle)*10, ai.y+Math.sin(kickAngle)*10);
+    ai.x = kicked.x; ai.y = kicked.y;
+    ai.stuckTimer = 0;
+  }
 
   // Hund prüfen für Katze
   checkDog(ai);
