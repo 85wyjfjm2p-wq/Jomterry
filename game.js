@@ -341,7 +341,7 @@ function pushOutOfBlockers(pt, blockers, margin, r=22){
 
 function generateRoom(level){
   const furnCount = Math.min(6 + level, 15);
-  const mazeWallCount = Math.min(3 + Math.floor(level/2), 9);
+  const mazeWallCount = Math.min(9 + level*2, 26);
   const furniture = [];
   const margin = WALL + 20;
 
@@ -355,17 +355,17 @@ function generateRoom(level){
 
   // Labyrinth-Zwischenwände (mit Lücken/Durchgängen, blockieren nicht direkt das Loch)
   function tryPlaceWall(){
-    for(let attempt=0; attempt<60; attempt++){
+    for(let attempt=0; attempt<90; attempt++){
       const vertical = Math.random()<0.5;
-      const thickness = 16;
-      const w = vertical ? thickness : rand(130,290);
-      const h = vertical ? rand(130,290) : thickness;
+      const thickness = 14;
+      const w = vertical ? thickness : rand(80,220);
+      const h = vertical ? rand(80,220) : thickness;
       const fx = rand(margin, W-margin-w);
       const fy = rand(margin, H-margin-h);
       const rect = {x:fx,y:fy,w,h,type:"wand",color:"#8B5A2B"};
-      if(distRectToPoint(rect, hole) < 110) continue;
+      if(distRectToPoint(rect, hole) < 100) continue;
       let ok = true;
-      for(const f of furniture){ if(rectsOverlap(rect,f,34)){ ok=false; break; } }
+      for(const f of furniture){ if(rectsOverlap(rect,f,24)){ ok=false; break; } }
       if(ok) return rect;
     }
     return null;
@@ -479,7 +479,7 @@ function setupLevel(level){
 
   if(State.role==="cat"){
     player = Object.assign(catEntity,{skin:currentPlayerSkin()});
-    ai = Object.assign(mouseEntity,{skin:opponentSkin(), campTimer:0, wanderTarget:null, wanderTimer:0});
+    ai = Object.assign(mouseEntity,{skin:opponentSkin(), campTimer:0, wanderTarget:null, wanderTimer:0, coverTarget:null});
   } else {
     player = Object.assign(mouseEntity,{skin:currentPlayerSkin()});
     ai = Object.assign(catEntity,{skin:opponentSkin(), campTimer:0});
@@ -610,14 +610,20 @@ function updateAI(dt){
     const holeDist = Math.hypot(ai.x-room.hole.x, ai.y-room.hole.y);
 
     if(seen){
-      // nächstes Möbelstück als Deckung suchen
-      let best=null, bestD=Infinity;
-      for(const f of room.furniture){
-        const fx=f.x+f.w/2, fy=f.y+f.h/2;
-        const d=Math.hypot(ai.x-fx,ai.y-fy);
-        if(d<bestD){bestD=d; best={x:fx,y:fy};}
+      // Deckung nur neu wählen, wenn noch keine gewählt ist oder sie erreicht wurde
+      // (verhindert Zittern durch ständigen Zielwechsel bei fast gleich weit entfernten Möbeln)
+      const noCover = !ai.coverTarget;
+      const reachedCover = ai.coverTarget && Math.hypot(ai.x-ai.coverTarget.x, ai.y-ai.coverTarget.y) < 26;
+      if(noCover || reachedCover){
+        let best=null, bestD=Infinity;
+        for(const f of room.furniture){
+          const fx=f.x+f.w/2, fy=f.y+f.h/2;
+          const d=Math.hypot(ai.x-fx,ai.y-fy);
+          if(d<bestD){bestD=d; best={x:fx,y:fy};}
+        }
+        ai.coverTarget = best || {x:room.hole.x,y:room.hole.y};
       }
-      if(best){ tx=best.x; ty=best.y; } else { tx=room.hole.x; ty=room.hole.y; }
+      tx = ai.coverTarget.x; ty = ai.coverTarget.y;
       // TV nutzen wenn Katze sehr nah
       if(Math.hypot(ai.x-player.x,ai.y-player.y)<150 && !room.tv.on && Math.hypot(ai.x-room.tv.x,ai.y-room.tv.y)<300){
         tx = room.tv.x; ty = room.tv.y;
@@ -629,8 +635,10 @@ function updateAI(dt){
       // Loch ist nah genug, um es zu "wittern" -> direkt hin
       tx = room.hole.x; ty = room.hole.y;
       ai.wanderTarget = null;
+      ai.coverTarget = null;
     } else {
       // zufälliges Umherirren
+      ai.coverTarget = null;
       const wm = WALL+40;
       const noTarget = !ai.wanderTarget;
       const reached = ai.wanderTarget && Math.hypot(ai.x-ai.wanderTarget.x, ai.y-ai.wanderTarget.y) < 30;
