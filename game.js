@@ -305,22 +305,26 @@ function rectsOverlap(a,b,pad=0){
   return !(a.x+a.w+pad < b.x || b.x+b.w+pad < a.x || a.y+a.h+pad < b.y || b.y+b.h+pad < a.y);
 }
 
+const FURNITURE_TYPES = [
+  {type:"tisch",  wMin:65,wMax:100, hMin:65,hMax:100, colors:["#C98A4B","#B9773A"]},
+  {type:"sofa",   wMin:110,wMax:160,hMin:55,hMax:75,  colors:["#E8843A","#6EC6E8","#8E5DB8","#FF6B6B"]},
+  {type:"schrank",wMin:55,wMax:78, hMin:110,hMax:150, colors:["#8B5A2B","#6E4423"]},
+  {type:"kiste",  wMin:38,wMax:56, hMin:38,hMax:56,   colors:["#C98A4B","#B9773A","#8B5A2B"]},
+  {type:"regal",  wMin:100,wMax:140,hMin:40,hMax:50,  colors:["#8B5A2B","#6E4423"]}
+];
+
 function generateRoom(level){
   const furnCount = Math.min(6 + level, 15);
   const furniture = [];
   const margin = WALL + 20;
 
-  // grobes Raster für Erreichbarkeits-Check
-  const cell = 40;
-  const cols = Math.floor((W-2*margin)/cell);
-  const rows = Math.floor((H-2*margin)/cell);
-
   function tryPlaceFurniture(){
+    const def = FURNITURE_TYPES[Math.floor(rand(0,FURNITURE_TYPES.length))];
     for(let attempt=0; attempt<60; attempt++){
-      const fw = rand(50,110), fh = rand(50,110);
+      const fw = rand(def.wMin,def.wMax), fh = rand(def.hMin,def.hMax);
       const fx = rand(margin, W-margin-fw);
       const fy = rand(margin, H-margin-fh);
-      const rect = {x:fx,y:fy,w:fw,h:fh};
+      const rect = {x:fx,y:fy,w:fw,h:fh, type:def.type, color:def.colors[Math.floor(rand(0,def.colors.length))]};
       let ok = true;
       for(const f of furniture){ if(rectsOverlap(rect,f,26)){ ok=false; break; } }
       if(ok) return rect;
@@ -395,8 +399,8 @@ function setupLevel(level){
   } while(attempt<12 && !reachable(mouseStart, r.hole, r.furniture));
   room = r;
 
-  const catEntity = {x: rand(120,W-120), y: rand(120,H-120), radius:24, type:"cat", dir:"right", phase:0, frozen:0};
-  const mouseEntity= {x: W/2, y: H/2, radius:18, type:"mouse", dir:"right", phase:0, frozen:0};
+  const catEntity = {x: rand(120,W-120), y: rand(120,H-120), radius:12, type:"cat", dir:"right", phase:0, frozen:0};
+  const mouseEntity= {x: W/2, y: H/2, radius:9, type:"mouse", dir:"right", phase:0, frozen:0};
 
   // genug Abstand zwischen Start-Positionen sicherstellen
   while(Math.hypot(catEntity.x-mouseEntity.x, catEntity.y-mouseEntity.y) < 260){
@@ -608,6 +612,136 @@ function updatePlayer(dt){
 }
 
 /* ---------- Zeichnen der Szene ---------- */
+function darken(hex, amt){
+  const n = parseInt(hex.slice(1),16);
+  let r=(n>>16)&255, g=(n>>8)&255, b=n&255;
+  r=Math.max(0,r-amt); g=Math.max(0,g-amt); b=Math.max(0,b-amt);
+  return `rgb(${r},${g},${b})`;
+}
+
+function drawFurniturePiece(ctx, f){
+  ctx.save();
+  ctx.translate(f.x,f.y);
+  const w=f.w, h=f.h, dark=darken(f.color,45), darker=darken(f.color,80);
+  if(f.type==="tisch"){
+    // Tischplatte
+    ctx.fillStyle = f.color;
+    roundRect(ctx,0,0,w,h,8); ctx.fill();
+    ctx.strokeStyle = dark; ctx.lineWidth=3; ctx.stroke();
+    ctx.fillStyle = "rgba(255,255,255,0.18)";
+    roundRect(ctx,w*0.08,h*0.08,w*0.84,h*0.28,5); ctx.fill();
+    // vier Beine (Ecken)
+    ctx.fillStyle = darker;
+    const legW = Math.max(5,w*0.08);
+    [[2,2],[w-legW-2,2],[2,h-legW-2],[w-legW-2,h-legW-2]].forEach(([lx,ly])=>{
+      ctx.fillRect(lx,ly,legW,legW);
+    });
+  } else if(f.type==="sofa"){
+    ctx.fillStyle = dark;
+    roundRect(ctx,0,0,w,h,16); ctx.fill();
+    ctx.fillStyle = f.color;
+    roundRect(ctx,0,h*0.28,w,h*0.72,14); ctx.fill();
+    // Armlehnen
+    ctx.fillStyle = dark;
+    roundRect(ctx,0,h*0.15,w*0.14,h*0.85,10); ctx.fill();
+    roundRect(ctx,w-w*0.14,h*0.15,w*0.14,h*0.85,10); ctx.fill();
+    // Sitzkissen-Linien
+    ctx.strokeStyle="rgba(0,0,0,0.15)"; ctx.lineWidth=2;
+    const seg = (w-w*0.28)/3;
+    for(let i=1;i<3;i++){
+      ctx.beginPath(); ctx.moveTo(w*0.14+seg*i,h*0.35); ctx.lineTo(w*0.14+seg*i,h*0.95); ctx.stroke();
+    }
+  } else if(f.type==="schrank"){
+    ctx.fillStyle = f.color;
+    roundRect(ctx,0,0,w,h,6); ctx.fill();
+    ctx.strokeStyle = darker; ctx.lineWidth=3; ctx.stroke();
+    // Türtrennung
+    ctx.beginPath(); ctx.moveTo(w/2,4); ctx.lineTo(w/2,h-4); ctx.stroke();
+    // Knäufe
+    ctx.fillStyle = "#FFD54C";
+    ctx.beginPath(); ctx.arc(w*0.42,h*0.5,3.5,0,Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(w*0.58,h*0.5,3.5,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle="rgba(255,255,255,0.12)";
+    roundRect(ctx,w*0.08,h*0.06,w*0.34,h*0.35,4); ctx.fill();
+    roundRect(ctx,w*0.58,h*0.06,w*0.34,h*0.35,4); ctx.fill();
+  } else if(f.type==="regal"){
+    ctx.fillStyle = f.color;
+    roundRect(ctx,0,0,w,h,6); ctx.fill();
+    ctx.strokeStyle = darker; ctx.lineWidth=3; ctx.stroke();
+    ctx.fillStyle = "rgba(255,255,255,0.15)";
+    const shelves=3, sw=(w-10)/shelves;
+    for(let i=0;i<shelves;i++){ roundRect(ctx,5+i*sw+2,6,sw-4,h-12,3); ctx.fill(); }
+    ctx.beginPath();
+    for(let i=1;i<shelves;i++){ ctx.moveTo(5+i*sw,4); ctx.lineTo(5+i*sw,h-4); }
+    ctx.strokeStyle=darker; ctx.lineWidth=2; ctx.stroke();
+  } else { // kiste
+    ctx.fillStyle = f.color;
+    roundRect(ctx,0,0,w,h,6); ctx.fill();
+    ctx.strokeStyle = darker; ctx.lineWidth=3; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(2,2); ctx.lineTo(w-2,h-2); ctx.moveTo(w-2,2); ctx.lineTo(2,h-2); ctx.stroke();
+    ctx.strokeStyle = dark; ctx.lineWidth=4;
+    ctx.strokeRect(4,4,w-8,h-8);
+  }
+  ctx.restore();
+}
+
+function drawDog(ctx, dog){
+  ctx.save();
+  ctx.translate(dog.x, dog.y);
+  const sleeping = !(dog.awake && dog.timer>0);
+  const furColor = "#C9974B", earColor="#A6763A", darkFur="#9C6E33";
+
+  // Schwanz (eingerollt wenn schläft)
+  ctx.strokeStyle = furColor; ctx.lineWidth=8; ctx.lineCap="round";
+  ctx.beginPath();
+  ctx.moveTo(28,4);
+  ctx.quadraticCurveTo(42,-6,36,-16);
+  ctx.stroke();
+
+  // Körper liegend (Ellipse)
+  ctx.fillStyle = furColor;
+  ctx.beginPath(); ctx.ellipse(0,4,34,17,0,0,Math.PI*2); ctx.fill();
+  // Bauch-Schattierung
+  ctx.fillStyle = "rgba(255,255,255,0.2)";
+  ctx.beginPath(); ctx.ellipse(2,10,24,8,0,0,Math.PI*2); ctx.fill();
+
+  // Pfoten vorne (kleine Ellipsen)
+  ctx.fillStyle = furColor;
+  ctx.beginPath(); ctx.ellipse(-30,10,9,6,0.2,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(-20,13,9,6,0.2,0,Math.PI*2); ctx.fill();
+
+  // Kopf
+  ctx.fillStyle = furColor;
+  ctx.beginPath(); ctx.ellipse(-30,-6,15,13,0,0,Math.PI*2); ctx.fill();
+  // Schnauze
+  ctx.beginPath(); ctx.ellipse(-42,-1,8,6,0,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle = darkFur;
+  ctx.beginPath(); ctx.arc(-48,-1,2.5,0,Math.PI*2); ctx.fill();
+  // Schlappohr
+  ctx.fillStyle = earColor;
+  ctx.beginPath();
+  ctx.ellipse(-22,-14,7,13,0.5,0,Math.PI*2); ctx.fill();
+
+  if(sleeping){
+    // geschlossene Augen (Bögen)
+    ctx.strokeStyle="#5C3D1A"; ctx.lineWidth=2; ctx.lineCap="round";
+    ctx.beginPath(); ctx.arc(-33,-8,3,0.2,Math.PI-0.2); ctx.stroke();
+    // Zzz
+    ctx.fillStyle="#5C7CFA"; ctx.font="bold 11px sans-serif";
+    const t = (typeof performance!=="undefined") ? performance.now()/500 : 0;
+    ctx.fillText("z", -12+Math.sin(t)*2, -20);
+    ctx.font="bold 8px sans-serif";
+    ctx.fillText("z", -6+Math.sin(t+1)*2, -26);
+  } else {
+    // wache, alarmierte Augen
+    ctx.fillStyle="#fff";
+    ctx.beginPath(); ctx.arc(-33,-8,4,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle="#2B2140";
+    ctx.beginPath(); ctx.arc(-33,-8,2,0,Math.PI*2); ctx.fill();
+  }
+  ctx.restore();
+}
+
 function drawRoom(){
   ctx.fillStyle = "#EADFC2";
   ctx.fillRect(0,0,W,H);
@@ -633,11 +767,7 @@ function drawRoom(){
 
   // Möbel
   for(const f of room.furniture){
-    ctx.fillStyle = "#C98A4B";
-    roundRect(ctx,f.x,f.y,f.w,f.h,10); ctx.fill();
-    ctx.strokeStyle="#8B5A2B"; ctx.lineWidth=3; ctx.stroke();
-    ctx.fillStyle="rgba(255,255,255,0.15)";
-    roundRect(ctx,f.x+6,f.y+6,f.w-12,f.h*0.3,6); ctx.fill();
+    drawFurniturePiece(ctx, f);
   }
 
   // Fernseher
@@ -650,18 +780,7 @@ function drawRoom(){
   ctx.restore();
 
   // Hund
-  ctx.save();
-  ctx.translate(room.dog.x, room.dog.y);
-  ctx.fillStyle = room.dog.awake? "#C98A4B":"#B98A5A";
-  ctx.beginPath(); ctx.ellipse(0,0,32,20,0,0,Math.PI*2); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(-26,-6,14,12,0,0,Math.PI*2); ctx.fill();
-  ctx.fillStyle="#2B2140";
-  if(room.dog.awake && room.dog.timer>0){
-    ctx.beginPath(); ctx.arc(-30,-8,3,0,Math.PI*2); ctx.fill();
-  } else {
-    ctx.fillRect(-34,-8,6,1.5);
-  }
-  ctx.restore();
+  drawDog(ctx, room.dog);
 }
 
 function drawScene(){
@@ -669,8 +788,8 @@ function drawScene(){
   const catE = player.type==="cat"?player:ai;
   const mouseE = player.type==="mouse"?player:ai;
   // Maus zuerst (kleiner, dahinter wirkt ok), dann Katze
-  drawCharacter(ctx,"mouse",mouseE.x,mouseE.y,44,mouseE.skin,mouseE.dir,mouseE.phase, mouseE.frozen>0);
-  drawCharacter(ctx,"cat",catE.x,catE.y,64,catE.skin,catE.dir,catE.phase, catE.frozen>0);
+  drawCharacter(ctx,"mouse",mouseE.x,mouseE.y,22,mouseE.skin,mouseE.dir,mouseE.phase, mouseE.frozen>0);
+  drawCharacter(ctx,"cat",catE.x,catE.y,32,catE.skin,catE.dir,catE.phase, catE.frozen>0);
 }
 
 /* ---------- Game Loop ---------- */
