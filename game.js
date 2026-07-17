@@ -732,6 +732,7 @@ function startGame(){
   Object.values(screens).forEach(s=>s.classList.remove("active"));
   resize();
   setupLevel(State.level);
+  canvas.classList.add("active");
   document.getElementById("controls").classList.add("active");
   document.getElementById("hud").classList.add("active");
   document.getElementById("hudLevel").textContent = "Level " + State.level;
