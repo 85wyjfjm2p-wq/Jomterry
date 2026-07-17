@@ -1,4 +1,4 @@
-const CACHE_NAME = "jomterry-v11";
+const CACHE_NAME = "jomterry-v12";
 const ASSETS = [
   "./",
   "./index.html",

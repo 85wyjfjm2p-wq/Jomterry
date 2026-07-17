@@ -532,7 +532,7 @@ function setupLevel(level){
     ai = Object.assign(mouseEntity,{skin:opponentSkin(), campTimer:0, wanderTarget:null, wanderTimer:0, coverTarget:null, hideFurniture:null, peekTimer:0, path:null, pathTarget:null, pathRecalc:0, stuckTimer:0});
   } else {
     player = Object.assign(mouseEntity,{skin:currentPlayerSkin()});
-    ai = Object.assign(catEntity,{skin:opponentSkin(), campTimer:0, lastSeenPos:null, searchTarget:null, searchTimer:0, path:null, pathTarget:null, pathRecalc:0, stuckTimer:0});
+    ai = Object.assign(catEntity,{skin:opponentSkin(), campTimer:0, lastSeenPos:null, searchTarget:null, searchTimer:0, searchDir:null, path:null, pathTarget:null, pathRecalc:0, stuckTimer:0, seeing:false});
   }
 
   document.getElementById("hudLevel").textContent = "Level " + level;
@@ -615,9 +615,9 @@ function collideFurniture(entity, nx, ny){
   return {x:nx,y:ny};
 }
 
-function lineOfSightBlocked(x1,y1,x2,y2){
+function lineOfSightBlocked(x1,y1,x2,y2,shadowPad){
   const steps = 20;
-  const SHADOW_PAD = 32;
+  const SHADOW_PAD = shadowPad===undefined ? 32 : shadowPad;
   for(let i=1;i<steps;i++){
     const t=i/steps;
     const px=x1+(x2-x1)*t, py=y1+(y2-y1)*t;
@@ -652,31 +652,36 @@ function updateAI(dt){
       if(distHole >= mouseDistHole) ai.campTimer = 0;
       ai.lastSeenPos = null; ai.searchTarget = null;
     } else {
-      const canSee = !lineOfSightBlocked(ai.x,ai.y,player.x,player.y);
+      // Hysterese: um die Sicht wiederzuerlangen braucht es klaren Kontakt (kleiner Schattenpuffer),
+      // um sie zu verlieren reicht der normale Schattenradius. Verhindert Zittern genau am Schattenrand.
+      const checkPad = ai.seeing ? 32 : 6;
+      const canSee = !lineOfSightBlocked(ai.x,ai.y,player.x,player.y,checkPad);
+      ai.seeing = canSee;
       if(canSee){
         ai.lastSeenPos = {x:player.x, y:player.y};
         ai.searchTarget = null;
+        ai.searchDir = null;
         tx = player.x; ty = player.y;
       } else if(ai.lastSeenPos && Math.hypot(ai.x-ai.lastSeenPos.x, ai.y-ai.lastSeenPos.y) > 28){
         // erstmal zur letzten bekannten Position laufen
         tx = ai.lastSeenPos.x; ty = ai.lastSeenPos.y;
       } else {
-        // Maus ist verschwunden: statt zu zittern, gezielt nach links oder rechts weitersuchen
+        // Maus ist verschwunden: statt zu zittern, in eine feste Richtung ums Hindernis kreisen
         ai.searchTimer = (ai.searchTimer||0) - dt;
         const noSearch = !ai.searchTarget;
         const reachedSearch = ai.searchTarget && Math.hypot(ai.x-ai.searchTarget.x, ai.y-ai.searchTarget.y) < 26;
         if(noSearch || reachedSearch || ai.searchTimer<=0){
+          if(!ai.searchDir) ai.searchDir = Math.random()<0.5 ? -1 : 1;
           const baseAngle = ai.lastSeenPos
             ? Math.atan2(ai.lastSeenPos.y-ai.y, ai.lastSeenPos.x-ai.x)
             : (ai.dir==="left" ? Math.PI : 0);
-          const turn = (Math.random()<0.5 ? -1 : 1) * (Math.PI/2 + rand(-0.25,0.25));
-          const angle = baseAngle + turn;
-          const dist = rand(120,220);
+          const angle = baseAngle + ai.searchDir*(Math.PI/2 + rand(-0.15,0.15));
+          const dist = rand(120,200);
           ai.searchTarget = {
             x: Math.max(WALL+30, Math.min(W-WALL-30, ai.x+Math.cos(angle)*dist)),
             y: Math.max(WALL+30, Math.min(H-WALL-30, ai.y+Math.sin(angle)*dist))
           };
-          ai.searchTimer = rand(1.4,2.4);
+          ai.searchTimer = rand(1.2,2.0);
         }
         tx = ai.searchTarget.x; ty = ai.searchTarget.y;
       }
