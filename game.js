@@ -493,7 +493,7 @@ function setupLevel(level){
 const BASE_MOUSE_SPEED = 165; // px/s
 function catSpeedFactor(level){
   const t = Math.max(0, Math.min(1, (level-1)/9));
-  return 0.8 + t*(1.1-0.8);
+  return 1.0 + t*(1.1-1.0);
 }
 function speedOf(entity, level){
   if(entity.type==="mouse") return BASE_MOUSE_SPEED;
