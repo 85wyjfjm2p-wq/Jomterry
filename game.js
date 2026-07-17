@@ -529,10 +529,10 @@ function setupLevel(level){
 
   if(State.role==="cat"){
     player = Object.assign(catEntity,{skin:currentPlayerSkin()});
-    ai = Object.assign(mouseEntity,{skin:opponentSkin(), campTimer:0, wanderTarget:null, wanderTimer:0, coverTarget:null, hideFurniture:null, peekTimer:0});
+    ai = Object.assign(mouseEntity,{skin:opponentSkin(), campTimer:0, wanderTarget:null, wanderTimer:0, coverTarget:null, hideFurniture:null, peekTimer:0, path:null, pathTarget:null, pathRecalc:0, stuckTimer:0});
   } else {
     player = Object.assign(mouseEntity,{skin:currentPlayerSkin()});
-    ai = Object.assign(catEntity,{skin:opponentSkin(), campTimer:0, lastSeenPos:null, searchTarget:null, searchTimer:0});
+    ai = Object.assign(catEntity,{skin:opponentSkin(), campTimer:0, lastSeenPos:null, searchTarget:null, searchTimer:0, path:null, pathTarget:null, pathRecalc:0, stuckTimer:0});
   }
 
   document.getElementById("hudLevel").textContent = "Level " + level;
@@ -745,7 +745,8 @@ function updateAI(dt){
     }
   }
 
-  let dx=tx-ai.x, dy=ty-ai.y;
+  const waypoint = updateAiPath(ai, tx, ty, dt);
+  let dx=waypoint.x-ai.x, dy=waypoint.y-ai.y;
   const d=Math.hypot(dx,dy)||1;
   dx/=d; dy/=d;
 
@@ -834,6 +835,89 @@ function darken(hex, amt){
   let r=(n>>16)&255, g=(n>>8)&255, b=n&255;
   r=Math.max(0,r-amt); g=Math.max(0,g-amt); b=Math.max(0,b-amt);
   return `rgb(${r},${g},${b})`;
+}
+
+function buildNavGrid(furniture){
+  const cell = 22;
+  const cols = Math.ceil(W/cell), rows = Math.ceil(H/cell);
+  const blocked = new Uint8Array(cols*rows);
+  const infl = 15;
+  for(const f of furniture){
+    const x0=Math.max(0,Math.floor((f.x-infl)/cell)), x1=Math.min(cols-1,Math.floor((f.x+f.w+infl)/cell));
+    const y0=Math.max(0,Math.floor((f.y-infl)/cell)), y1=Math.min(rows-1,Math.floor((f.y+f.h+infl)/cell));
+    for(let yy=y0;yy<=y1;yy++) for(let xx=x0;xx<=x1;xx++) blocked[yy*cols+xx]=1;
+  }
+  return {cell,cols,rows,blocked};
+}
+
+function findNearestFree(grid, gx, gy){
+  const {cols,rows,blocked} = grid;
+  if(!blocked[gy*cols+gx]) return {gx,gy};
+  for(let r=1;r<8;r++){
+    for(let ddx=-r;ddx<=r;ddx++){
+      for(let ddy=-r;ddy<=r;ddy++){
+        const nx=gx+ddx, ny=gy+ddy;
+        if(nx<0||ny<0||nx>=cols||ny>=rows) continue;
+        if(!blocked[ny*cols+nx]) return {gx:nx,gy:ny};
+      }
+    }
+  }
+  return {gx,gy};
+}
+
+function bfsPath(grid, fromPt, toPt){
+  const {cell,cols,rows,blocked} = grid;
+  const start = findNearestFree(grid, Math.max(0,Math.min(cols-1,Math.floor(fromPt.x/cell))), Math.max(0,Math.min(rows-1,Math.floor(fromPt.y/cell))));
+  const goal = findNearestFree(grid, Math.max(0,Math.min(cols-1,Math.floor(toPt.x/cell))), Math.max(0,Math.min(rows-1,Math.floor(toPt.y/cell))));
+  const startIdx = start.gy*cols+start.gx, goalIdx = goal.gy*cols+goal.gx;
+  if(startIdx===goalIdx) return [toPt];
+  const prev = new Int32Array(cols*rows).fill(-1);
+  const seen = new Uint8Array(cols*rows);
+  seen[startIdx]=1;
+  const queue=[startIdx];
+  let qi=0, found=false;
+  while(qi<queue.length){
+    const cur=queue[qi++];
+    if(cur===goalIdx){ found=true; break; }
+    const cx=cur%cols, cy=(cur-cx)/cols;
+    const neighbors=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+    for(const [ddx,ddy] of neighbors){
+      const nx=cx+ddx, ny=cy+ddy;
+      if(nx<0||ny<0||nx>=cols||ny>=rows) continue;
+      const idx=ny*cols+nx;
+      if(seen[idx]||blocked[idx]) continue;
+      if(ddx!==0 && ddy!==0){
+        // Eckenschneiden verhindern: beide angrenzenden Zellen müssen frei sein
+        if(blocked[cy*cols+nx] || blocked[ny*cols+cx]) continue;
+      }
+      seen[idx]=1; prev[idx]=cur; queue.push(idx);
+    }
+  }
+  if(!found) return null;
+  const path=[];
+  let cur=goalIdx;
+  while(cur!==-1 && cur!==startIdx){
+    const cx=cur%cols, cy=(cur-cx)/cols;
+    path.push({x:cx*cell+cell/2, y:cy*cell+cell/2});
+    cur=prev[cur];
+  }
+  path.reverse();
+  if(path.length) path[path.length-1] = toPt; else path.push(toPt);
+  return path;
+}
+
+function updateAiPath(ai, tx, ty, dt){
+  const targetChanged = !ai.pathTarget || Math.hypot(ai.pathTarget.x-tx, ai.pathTarget.y-ty) > 34;
+  ai.pathRecalc = (ai.pathRecalc||0) - dt;
+  if(targetChanged || ai.pathRecalc<=0 || !ai.path || ai.path.length===0){
+    const grid = buildNavGrid(room.furniture);
+    const path = bfsPath(grid, {x:ai.x,y:ai.y}, {x:tx,y:ty});
+    ai.path = path || [{x:tx,y:ty}];
+    ai.pathTarget = {x:tx,y:ty};
+    ai.pathRecalc = 0.45;
+  }
+  while(ai.path.length>1 && Math.hypot(ai.x-ai.path[0].x, ai.y-ai.path[0].y) < 26){ ai.path.shift(); }
+  return ai.path[0];
 }
 
 function drawFurnitureShadow(ctx, f){
