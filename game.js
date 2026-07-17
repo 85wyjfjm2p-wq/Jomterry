@@ -301,6 +301,17 @@ let running = false;
 let lastTime = 0;
 
 function rand(min,max){ return min + Math.random()*(max-min); }
+
+function furnitureShadowSide(f){
+  const pad = 22;
+  const sides = [
+    {x:f.x-pad, y:f.y+f.h/2},
+    {x:f.x+f.w+pad, y:f.y+f.h/2},
+    {x:f.x+f.w/2, y:f.y-pad},
+    {x:f.x+f.w/2, y:f.y+f.h+pad}
+  ];
+  return sides[Math.floor(rand(0,sides.length))];
+}
 function rectsOverlap(a,b,pad=0){
   return !(a.x+a.w+pad < b.x || b.x+b.w+pad < a.x || a.y+a.h+pad < b.y || b.y+b.h+pad < a.y);
 }
@@ -341,7 +352,7 @@ function pushOutOfBlockers(pt, blockers, margin, r=22){
 
 function generateRoom(level){
   const furnCount = Math.min(6 + level, 15);
-  const mazeWallCount = Math.min(9 + level*2, 26);
+  const mazeShapeCount = Math.min(5 + Math.floor(level*1.4), 13);
   const furniture = [];
   const margin = WALL + 20;
 
@@ -353,26 +364,65 @@ function generateRoom(level){
   else if(wallSide===2) hole = {x: WALL, y: rand(margin+40,H-margin-40), side:"left"};
   else hole = {x: W-WALL, y: rand(margin+40,H-margin-40), side:"right"};
 
-  // Labyrinth-Zwischenwände (mit Lücken/Durchgängen, blockieren nicht direkt das Loch)
-  function tryPlaceWall(){
-    for(let attempt=0; attempt<90; attempt++){
-      const vertical = Math.random()<0.5;
-      const thickness = 14;
-      const w = vertical ? thickness : rand(80,220);
-      const h = vertical ? rand(80,220) : thickness;
-      const fx = rand(margin, W-margin-w);
-      const fy = rand(margin, H-margin-h);
-      const rect = {x:fx,y:fy,w,h,type:"wand",color:"#8B5A2B"};
-      if(distRectToPoint(rect, hole) < 100) continue;
+  // Labyrinth-Wandformen: L, P, Kreuz, Schlange, einfache Segmente - zufällig gemischt & gespiegelt
+  function shapeSegments(type, U, T){
+    switch(type){
+      case "L": return {bw:U*1.5, bh:U*2.2, segs:[
+        {dx:0,dy:0,w:T,h:U*2.2},
+        {dx:0,dy:U*2.2-T,w:U*1.5,h:T}
+      ]};
+      case "L2": return {bw:U*1.5, bh:U*2.2, segs:[
+        {dx:0,dy:0,w:U*1.5,h:T},
+        {dx:U*1.5-T,dy:0,w:T,h:U*2.2}
+      ]};
+      case "P": return {bw:U*1.3, bh:U*2.4, segs:[
+        {dx:0,dy:0,w:T,h:U*2.4},
+        {dx:0,dy:0,w:U*1.3,h:T},
+        {dx:U*1.3-T,dy:0,w:T,h:U*1.1+T},
+        {dx:0,dy:U*1.1,w:U*1.3,h:T}
+      ]};
+      case "cross": return {bw:U*1.6, bh:U*1.6, segs:[
+        {dx:U*0.8-T/2,dy:0,w:T,h:U*1.6},
+        {dx:0,dy:U*0.8-T/2,w:U*1.6,h:T}
+      ]};
+      case "snake": return {bw:U*1.2, bh:U*1.2, segs:[
+        {dx:0,dy:0,w:U*1.2,h:T},
+        {dx:U*1.2-T,dy:0,w:T,h:U*1.2},
+        {dx:U*1.2-T,dy:U*1.2-T,w:U*1.2,h:T}
+      ]};
+      default: {
+        const vertical = Math.random()<0.5;
+        const len = rand(80,220);
+        return vertical ? {bw:T,bh:len,segs:[{dx:0,dy:0,w:T,h:len}]} : {bw:len,bh:T,segs:[{dx:0,dy:0,w:len,h:T}]};
+      }
+    }
+  }
+  const SHAPE_TYPES = ["L","L2","P","cross","snake","straight","straight"];
+  function tryPlaceShape(){
+    const type = SHAPE_TYPES[Math.floor(rand(0,SHAPE_TYPES.length))];
+    const U = rand(55,95), T = 14;
+    const shape = shapeSegments(type, U, T);
+    const mirror = Math.random()<0.5;
+    for(let attempt=0; attempt<50; attempt++){
+      const fx = rand(margin, W-margin-shape.bw);
+      const fy = rand(margin, H-margin-shape.bh);
+      const segRects = shape.segs.map(s=>{
+        const localDx = mirror ? (shape.bw - s.dx - s.w) : s.dx;
+        return {x:fx+localDx, y:fy+s.dy, w:s.w, h:s.h, type:"wand", color:"#8B5A2B"};
+      });
       let ok = true;
-      for(const f of furniture){ if(rectsOverlap(rect,f,24)){ ok=false; break; } }
-      if(ok) return rect;
+      for(const seg of segRects){
+        if(distRectToPoint(seg, hole) < 100){ ok=false; break; }
+        for(const f of furniture){ if(rectsOverlap(seg,f,20)){ ok=false; break; } }
+        if(!ok) break;
+      }
+      if(ok) return segRects;
     }
     return null;
   }
-  for(let i=0;i<mazeWallCount;i++){
-    const wRect = tryPlaceWall();
-    if(wRect) furniture.push(wRect);
+  for(let i=0;i<mazeShapeCount;i++){
+    const segs = tryPlaceShape();
+    if(segs) furniture.push(...segs);
   }
 
   function tryPlaceFurniture(){
@@ -479,7 +529,7 @@ function setupLevel(level){
 
   if(State.role==="cat"){
     player = Object.assign(catEntity,{skin:currentPlayerSkin()});
-    ai = Object.assign(mouseEntity,{skin:opponentSkin(), campTimer:0, wanderTarget:null, wanderTimer:0, coverTarget:null});
+    ai = Object.assign(mouseEntity,{skin:opponentSkin(), campTimer:0, wanderTarget:null, wanderTimer:0, coverTarget:null, hideFurniture:null, peekTimer:0});
   } else {
     player = Object.assign(mouseEntity,{skin:currentPlayerSkin()});
     ai = Object.assign(catEntity,{skin:opponentSkin(), campTimer:0});
@@ -567,11 +617,13 @@ function collideFurniture(entity, nx, ny){
 
 function lineOfSightBlocked(x1,y1,x2,y2){
   const steps = 20;
+  const SHADOW_PAD = 16;
   for(let i=1;i<steps;i++){
     const t=i/steps;
     const px=x1+(x2-x1)*t, py=y1+(y2-y1)*t;
     for(const f of room.furniture){
-      if(px>f.x&&px<f.x+f.w&&py>f.y&&py<f.y+f.h) return true;
+      const pad = f.type==="wand" ? 0 : SHADOW_PAD;
+      if(px>f.x-pad&&px<f.x+f.w+pad&&py>f.y-pad&&py<f.y+f.h+pad) return true;
     }
   }
   return false;
@@ -615,13 +667,15 @@ function updateAI(dt){
       const noCover = !ai.coverTarget;
       const reachedCover = ai.coverTarget && Math.hypot(ai.x-ai.coverTarget.x, ai.y-ai.coverTarget.y) < 26;
       if(noCover || reachedCover){
-        let best=null, bestD=Infinity;
+        let bestF=null, bestD=Infinity;
         for(const f of room.furniture){
+          if(f.type==="wand") continue;
           const fx=f.x+f.w/2, fy=f.y+f.h/2;
           const d=Math.hypot(ai.x-fx,ai.y-fy);
-          if(d<bestD){bestD=d; best={x:fx,y:fy};}
+          if(d<bestD){bestD=d; bestF=f;}
         }
-        ai.coverTarget = best || {x:room.hole.x,y:room.hole.y};
+        if(bestF){ ai.hideFurniture=bestF; ai.coverTarget=furnitureShadowSide(bestF); ai.peekTimer=rand(1.0,2.0); }
+        else { ai.hideFurniture=null; ai.coverTarget={x:room.hole.x,y:room.hole.y}; }
       }
       tx = ai.coverTarget.x; ty = ai.coverTarget.y;
       // TV nutzen wenn Katze sehr nah
@@ -631,14 +685,26 @@ function updateAI(dt){
           room.tv.on = true; room.tv.timer = 3.0; player.frozen = Math.max(player.frozen,3.0);
         }
       }
+    } else if(catNear && ai.hideFurniture){
+      // Verdeckt, aber Katze noch in der Nähe: in der Schattenzone bleiben und
+      // zufällig auf die andere Seite des Möbelstücks wechseln
+      ai.peekTimer -= dt;
+      const reachedCover = ai.coverTarget && Math.hypot(ai.x-ai.coverTarget.x, ai.y-ai.coverTarget.y) < 22;
+      if(reachedCover || ai.peekTimer<=0){
+        ai.coverTarget = furnitureShadowSide(ai.hideFurniture);
+        ai.peekTimer = rand(1.0,2.0);
+      }
+      tx = ai.coverTarget.x; ty = ai.coverTarget.y;
     } else if(holeDist < HOLE_DETECT_RADIUS){
       // Loch ist nah genug, um es zu "wittern" -> direkt hin
       tx = room.hole.x; ty = room.hole.y;
       ai.wanderTarget = null;
       ai.coverTarget = null;
+      ai.hideFurniture = null;
     } else {
       // zufälliges Umherirren
       ai.coverTarget = null;
+      ai.hideFurniture = null;
       const wm = WALL+40;
       const noTarget = !ai.wanderTarget;
       const reached = ai.wanderTarget && Math.hypot(ai.x-ai.wanderTarget.x, ai.y-ai.wanderTarget.y) < 30;
@@ -712,6 +778,15 @@ function darken(hex, amt){
   let r=(n>>16)&255, g=(n>>8)&255, b=n&255;
   r=Math.max(0,r-amt); g=Math.max(0,g-amt); b=Math.max(0,b-amt);
   return `rgb(${r},${g},${b})`;
+}
+
+function drawFurnitureShadow(ctx, f){
+  const pad = 18;
+  ctx.save();
+  ctx.fillStyle = "rgba(20,14,8,0.24)";
+  roundRect(ctx, f.x-pad, f.y-pad, f.w+pad*2, f.h+pad*2, 16);
+  ctx.fill();
+  ctx.restore();
 }
 
 function drawMazeWall(ctx, f){
@@ -882,6 +957,9 @@ function drawRoom(){
   ctx.fill();
 
   // Möbel & Labyrinthwände
+  for(const f of room.furniture){
+    if(f.type!=="wand") drawFurnitureShadow(ctx, f);
+  }
   for(const f of room.furniture){
     if(f.type==="wand") drawMazeWall(ctx, f);
     else drawFurniturePiece(ctx, f);
