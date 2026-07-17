@@ -303,7 +303,7 @@ let lastTime = 0;
 function rand(min,max){ return min + Math.random()*(max-min); }
 
 function furnitureShadowSide(f){
-  const pad = 22;
+  const pad = 44;
   const sides = [
     {x:f.x-pad, y:f.y+f.h/2},
     {x:f.x+f.w+pad, y:f.y+f.h/2},
@@ -484,7 +484,7 @@ function generateRoom(level){
   const tvSpot = freeSpot([{x:hole.x,y:hole.y},dogSpot,{x:mouseSpawn.x,y:mouseSpawn.y},{x:catSpawn.x,y:catSpawn.y}]);
 
   return {furniture, hole, mouseSpawn, catSpawn,
-    dog:{...dogSpot,awake:false,timer:0}, tv:{...tvSpot,on:false,timer:0}};
+    dog:{...dogSpot,awake:false,timer:0,cooldown:0}, tv:{...tvSpot,on:false,timer:0}};
 }
 
 function reachable(from, to, furniture){
@@ -532,7 +532,7 @@ function setupLevel(level){
     ai = Object.assign(mouseEntity,{skin:opponentSkin(), campTimer:0, wanderTarget:null, wanderTimer:0, coverTarget:null, hideFurniture:null, peekTimer:0});
   } else {
     player = Object.assign(mouseEntity,{skin:currentPlayerSkin()});
-    ai = Object.assign(catEntity,{skin:opponentSkin(), campTimer:0});
+    ai = Object.assign(catEntity,{skin:opponentSkin(), campTimer:0, lastSeenPos:null, searchTarget:null, searchTimer:0});
   }
 
   document.getElementById("hudLevel").textContent = "Level " + level;
@@ -617,7 +617,7 @@ function collideFurniture(entity, nx, ny){
 
 function lineOfSightBlocked(x1,y1,x2,y2){
   const steps = 20;
-  const SHADOW_PAD = 16;
+  const SHADOW_PAD = 32;
   for(let i=1;i<steps;i++){
     const t=i/steps;
     const px=x1+(x2-x1)*t, py=y1+(y2-y1)*t;
@@ -650,8 +650,36 @@ function updateAI(dt){
       tx = room.hole.x + Math.cos(away)*Math.max(mouseDistHole,140);
       ty = room.hole.y + Math.sin(away)*Math.max(mouseDistHole,140);
       if(distHole >= mouseDistHole) ai.campTimer = 0;
+      ai.lastSeenPos = null; ai.searchTarget = null;
     } else {
-      tx = player.x; ty = player.y;
+      const canSee = !lineOfSightBlocked(ai.x,ai.y,player.x,player.y);
+      if(canSee){
+        ai.lastSeenPos = {x:player.x, y:player.y};
+        ai.searchTarget = null;
+        tx = player.x; ty = player.y;
+      } else if(ai.lastSeenPos && Math.hypot(ai.x-ai.lastSeenPos.x, ai.y-ai.lastSeenPos.y) > 28){
+        // erstmal zur letzten bekannten Position laufen
+        tx = ai.lastSeenPos.x; ty = ai.lastSeenPos.y;
+      } else {
+        // Maus ist verschwunden: statt zu zittern, gezielt nach links oder rechts weitersuchen
+        ai.searchTimer = (ai.searchTimer||0) - dt;
+        const noSearch = !ai.searchTarget;
+        const reachedSearch = ai.searchTarget && Math.hypot(ai.x-ai.searchTarget.x, ai.y-ai.searchTarget.y) < 26;
+        if(noSearch || reachedSearch || ai.searchTimer<=0){
+          const baseAngle = ai.lastSeenPos
+            ? Math.atan2(ai.lastSeenPos.y-ai.y, ai.lastSeenPos.x-ai.x)
+            : (ai.dir==="left" ? Math.PI : 0);
+          const turn = (Math.random()<0.5 ? -1 : 1) * (Math.PI/2 + rand(-0.25,0.25));
+          const angle = baseAngle + turn;
+          const dist = rand(120,220);
+          ai.searchTarget = {
+            x: Math.max(WALL+30, Math.min(W-WALL-30, ai.x+Math.cos(angle)*dist)),
+            y: Math.max(WALL+30, Math.min(H-WALL-30, ai.y+Math.sin(angle)*dist))
+          };
+          ai.searchTimer = rand(1.4,2.4);
+        }
+        tx = ai.searchTarget.x; ty = ai.searchTarget.y;
+      }
     }
   } else {
     // Maus KI: irrt zufällig umher, weicht der Katze aus / versteckt sich,
@@ -721,15 +749,19 @@ function updateAI(dt){
   const d=Math.hypot(dx,dy)||1;
   dx/=d; dy/=d;
 
-  // einfache Ausweich-Steuerung um Möbel
+  // Ausweich-Steuerung um Möbel: von der nächsten Kante weg, Stärke proportional zur Nähe
+  // (verhindert Hängenbleiben/Zittern an länglichen Wänden, das durch zentrumsbasierte Berechnung entstand)
   let moveX=dx, moveY=dy;
+  const influence = 58;
   for(const f of room.furniture){
-    const cx=f.x+f.w/2, cy=f.y+f.h/2;
-    const dd=Math.hypot(ai.x-cx,ai.y-cy);
-    if(dd < Math.max(f.w,f.h)*0.8+40){
-      const away=Math.atan2(ai.y-cy,ai.x-cx);
-      moveX += Math.cos(away)*0.6;
-      moveY += Math.sin(away)*0.6;
+    const cx = Math.max(f.x, Math.min(ai.x, f.x+f.w));
+    const cy = Math.max(f.y, Math.min(ai.y, f.y+f.h));
+    const edx = ai.x-cx, edy = ai.y-cy;
+    const edd = Math.hypot(edx,edy);
+    if(edd < influence){
+      const strength = (1 - edd/influence) * 1.3;
+      if(edd > 0.001){ moveX += edx/edd*strength; moveY += edy/edd*strength; }
+      else { moveX += 1*strength; }
     }
   }
   const mlen=Math.hypot(moveX,moveY)||1;
@@ -749,9 +781,10 @@ function updateAI(dt){
 function checkDog(catEntity){
   if(catEntity.type!=="cat") return;
   const d = Math.hypot(catEntity.x-room.dog.x, catEntity.y-room.dog.y);
-  if(d < 60 && room.dog.timer<=0){
+  if(d < 60 && room.dog.timer<=0 && room.dog.cooldown<=0){
     room.dog.awake = true;
     room.dog.timer = 3.0;
+    room.dog.cooldown = 10.0;
     catEntity.frozen = Math.max(catEntity.frozen, 3.0);
   }
 }
@@ -781,7 +814,7 @@ function darken(hex, amt){
 }
 
 function drawFurnitureShadow(ctx, f){
-  const pad = 18;
+  const pad = 36;
   ctx.save();
   ctx.fillStyle = "rgba(20,14,8,0.24)";
   roundRect(ctx, f.x-pad, f.y-pad, f.w+pad*2, f.h+pad*2, 16);
@@ -994,6 +1027,7 @@ function loop(ts){
   lastTime = ts;
 
   if(room.dog.timer>0){ room.dog.timer -= dt; if(room.dog.timer<=0) room.dog.awake=false; }
+  if(room.dog.cooldown>0){ room.dog.cooldown -= dt; }
   if(room.tv.timer>0){ room.tv.timer -= dt; if(room.tv.timer<=0) room.tv.on=false; }
 
   updatePlayer(dt);
