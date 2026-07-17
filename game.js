@@ -313,10 +313,67 @@ const FURNITURE_TYPES = [
   {type:"regal",  wMin:100,wMax:140,hMin:40,hMax:50,  colors:["#8B5A2B","#6E4423"]}
 ];
 
+function distRectToPoint(rect, pt){
+  const cx = Math.max(rect.x, Math.min(pt.x, rect.x+rect.w));
+  const cy = Math.max(rect.y, Math.min(pt.y, rect.y+rect.h));
+  return Math.hypot(pt.x-cx, pt.y-cy);
+}
+
+function pushOutOfBlockers(pt, blockers, margin, r=22){
+  let {x,y} = pt;
+  for(let iter=0; iter<8; iter++){
+    let moved = false;
+    for(const f of blockers){
+      const cx = Math.max(f.x, Math.min(x, f.x+f.w));
+      const cy = Math.max(f.y, Math.min(y, f.y+f.h));
+      const dx = x-cx, dy = y-cy, d = Math.hypot(dx,dy);
+      if(d < r){
+        moved = true;
+        if(d===0){ x += r; } else { x += dx/d*(r-d+3); y += dy/d*(r-d+3); }
+      }
+    }
+    if(!moved) break;
+  }
+  x = Math.max(margin+18, Math.min(W-margin-18, x));
+  y = Math.max(margin+18, Math.min(H-margin-18, y));
+  return {x,y};
+}
+
 function generateRoom(level){
   const furnCount = Math.min(6 + level, 15);
+  const mazeWallCount = Math.min(3 + Math.floor(level/2), 9);
   const furniture = [];
   const margin = WALL + 20;
+
+  // Loch an zufälliger Wand (nicht Ecke) - zuerst bestimmen, damit Wände/Möbel Abstand halten
+  const wallSide = Math.floor(rand(0,4));
+  let hole;
+  if(wallSide===0) hole = {x: rand(margin+40,W-margin-40), y: WALL, side:"top"};
+  else if(wallSide===1) hole = {x: rand(margin+40,W-margin-40), y: H-WALL, side:"bottom"};
+  else if(wallSide===2) hole = {x: WALL, y: rand(margin+40,H-margin-40), side:"left"};
+  else hole = {x: W-WALL, y: rand(margin+40,H-margin-40), side:"right"};
+
+  // Labyrinth-Zwischenwände (mit Lücken/Durchgängen, blockieren nicht direkt das Loch)
+  function tryPlaceWall(){
+    for(let attempt=0; attempt<60; attempt++){
+      const vertical = Math.random()<0.5;
+      const thickness = 16;
+      const w = vertical ? thickness : rand(130,290);
+      const h = vertical ? rand(130,290) : thickness;
+      const fx = rand(margin, W-margin-w);
+      const fy = rand(margin, H-margin-h);
+      const rect = {x:fx,y:fy,w,h,type:"wand",color:"#8B5A2B"};
+      if(distRectToPoint(rect, hole) < 110) continue;
+      let ok = true;
+      for(const f of furniture){ if(rectsOverlap(rect,f,34)){ ok=false; break; } }
+      if(ok) return rect;
+    }
+    return null;
+  }
+  for(let i=0;i<mazeWallCount;i++){
+    const wRect = tryPlaceWall();
+    if(wRect) furniture.push(wRect);
+  }
 
   function tryPlaceFurniture(){
     const def = FURNITURE_TYPES[Math.floor(rand(0,FURNITURE_TYPES.length))];
@@ -325,6 +382,7 @@ function generateRoom(level){
       const fx = rand(margin, W-margin-fw);
       const fy = rand(margin, H-margin-fh);
       const rect = {x:fx,y:fy,w:fw,h:fh, type:def.type, color:def.colors[Math.floor(rand(0,def.colors.length))]};
+      if(distRectToPoint(rect, hole) < 60) continue;
       let ok = true;
       for(const f of furniture){ if(rectsOverlap(rect,f,26)){ ok=false; break; } }
       if(ok) return rect;
@@ -336,13 +394,30 @@ function generateRoom(level){
     if(r) furniture.push(r);
   }
 
-  // Loch an zufälliger Wand (nicht Ecke)
-  const wallSide = Math.floor(rand(0,4));
-  let hole;
-  if(wallSide===0) hole = {x: rand(margin+40,W-margin-40), y: WALL, side:"top"};
-  else if(wallSide===1) hole = {x: rand(margin+40,W-margin-40), y: H-WALL, side:"bottom"};
-  else if(wallSide===2) hole = {x: WALL, y: rand(margin+40,H-margin-40), side:"left"};
-  else hole = {x: W-WALL, y: rand(margin+40,H-margin-40), side:"right"};
+  // Maus-Startpunkt: weit weg vom Loch, frei von Möbeln/Wänden
+  let mouseSpawn = null, bestD = -1;
+  for(let attempt=0; attempt<40; attempt++){
+    const cand = pushOutOfBlockers(
+      {x: rand(margin+20,W-margin-20), y: rand(margin+20,H-margin-20)},
+      furniture, margin, 20
+    );
+    const d = Math.hypot(cand.x-hole.x, cand.y-hole.y);
+    if(d > bestD){ bestD = d; mouseSpawn = cand; }
+    if(d > 220 && attempt>8) break;
+  }
+  const mouseHoleDist = Math.hypot(mouseSpawn.x-hole.x, mouseSpawn.y-hole.y);
+
+  // Katzen-Startpunkt: garantiert näher am Loch als die Maus (auf der Verbindungslinie Loch->Maus)
+  const t = rand(0.18,0.5);
+  let catSpawn = {
+    x: hole.x + (mouseSpawn.x-hole.x)*t,
+    y: hole.y + (mouseSpawn.y-hole.y)*t
+  };
+  catSpawn = pushOutOfBlockers(catSpawn, furniture, margin, 20);
+  // Sicherheitsnetz: falls das Herausschieben die Distanzregel verletzt hat, näher an t=0.22 ohne Puffer setzen
+  if(Math.hypot(catSpawn.x-hole.x,catSpawn.y-hole.y) >= mouseHoleDist*0.95){
+    catSpawn = {x: hole.x + (mouseSpawn.x-hole.x)*0.22, y: hole.y + (mouseSpawn.y-hole.y)*0.22};
+  }
 
   // Hund & Fernseher an freien Stellen
   function freeSpot(avoid){
@@ -355,10 +430,11 @@ function generateRoom(level){
     }
     return {x:W/2,y:H/2};
   }
-  const dogSpot = freeSpot([{x:hole.x,y:hole.y}]);
-  const tvSpot = freeSpot([{x:hole.x,y:hole.y},dogSpot]);
+  const dogSpot = freeSpot([{x:hole.x,y:hole.y},{x:mouseSpawn.x,y:mouseSpawn.y},{x:catSpawn.x,y:catSpawn.y}]);
+  const tvSpot = freeSpot([{x:hole.x,y:hole.y},dogSpot,{x:mouseSpawn.x,y:mouseSpawn.y},{x:catSpawn.x,y:catSpawn.y}]);
 
-  return {furniture, hole, dog:{...dogSpot,awake:false,timer:0}, tv:{...tvSpot,on:false,timer:0}};
+  return {furniture, hole, mouseSpawn, catSpawn,
+    dog:{...dogSpot,awake:false,timer:0}, tv:{...tvSpot,on:false,timer:0}};
 }
 
 function reachable(from, to, furniture){
@@ -392,24 +468,18 @@ function reachable(from, to, furniture){
 
 function setupLevel(level){
   let attempt=0, r;
-  const mouseStart = {x:W/2, y:H/2};
   do{
     r = generateRoom(level);
     attempt++;
-  } while(attempt<12 && !reachable(mouseStart, r.hole, r.furniture));
+  } while(attempt<12 && !reachable(r.mouseSpawn, r.hole, r.furniture));
   room = r;
 
-  const catEntity = {x: rand(120,W-120), y: rand(120,H-120), radius:12, type:"cat", dir:"right", phase:0, frozen:0};
-  const mouseEntity= {x: W/2, y: H/2, radius:9, type:"mouse", dir:"right", phase:0, frozen:0};
-
-  // genug Abstand zwischen Start-Positionen sicherstellen
-  while(Math.hypot(catEntity.x-mouseEntity.x, catEntity.y-mouseEntity.y) < 260){
-    catEntity.x = rand(80,W-80); catEntity.y = rand(80,H-80);
-  }
+  const catEntity = {x: room.catSpawn.x, y: room.catSpawn.y, radius:12, type:"cat", dir:"right", phase:0, frozen:0};
+  const mouseEntity= {x: room.mouseSpawn.x, y: room.mouseSpawn.y, radius:9, type:"mouse", dir:"right", phase:0, frozen:0};
 
   if(State.role==="cat"){
     player = Object.assign(catEntity,{skin:currentPlayerSkin()});
-    ai = Object.assign(mouseEntity,{skin:opponentSkin(), campTimer:0});
+    ai = Object.assign(mouseEntity,{skin:opponentSkin(), campTimer:0, wanderTarget:null, wanderTimer:0});
   } else {
     player = Object.assign(mouseEntity,{skin:currentPlayerSkin()});
     ai = Object.assign(catEntity,{skin:opponentSkin(), campTimer:0});
@@ -532,9 +602,13 @@ function updateAI(dt){
       tx = player.x; ty = player.y;
     }
   } else {
-    // Maus KI: Richtung Loch, weicht der Katze aus / versteckt sich
+    // Maus KI: irrt zufällig umher, weicht der Katze aus / versteckt sich,
+    // läuft nur direkt zum Loch, wenn sie es aus der Nähe "entdeckt"
+    const HOLE_DETECT_RADIUS = 230;
     const catNear = Math.hypot(ai.x-player.x, ai.y-player.y) < 240;
     const seen = catNear && !lineOfSightBlocked(player.x,player.y,ai.x,ai.y);
+    const holeDist = Math.hypot(ai.x-room.hole.x, ai.y-room.hole.y);
+
     if(seen){
       // nächstes Möbelstück als Deckung suchen
       let best=null, bestD=Infinity;
@@ -551,8 +625,21 @@ function updateAI(dt){
           room.tv.on = true; room.tv.timer = 3.0; player.frozen = Math.max(player.frozen,3.0);
         }
       }
-    } else {
+    } else if(holeDist < HOLE_DETECT_RADIUS){
+      // Loch ist nah genug, um es zu "wittern" -> direkt hin
       tx = room.hole.x; ty = room.hole.y;
+      ai.wanderTarget = null;
+    } else {
+      // zufälliges Umherirren
+      const wm = WALL+40;
+      const noTarget = !ai.wanderTarget;
+      const reached = ai.wanderTarget && Math.hypot(ai.x-ai.wanderTarget.x, ai.y-ai.wanderTarget.y) < 30;
+      ai.wanderTimer -= dt;
+      if(noTarget || reached || ai.wanderTimer<=0){
+        ai.wanderTarget = { x: rand(wm, W-wm), y: rand(wm, H-wm) };
+        ai.wanderTimer = rand(2.2, 4.2);
+      }
+      tx = ai.wanderTarget.x; ty = ai.wanderTarget.y;
     }
   }
 
@@ -617,6 +704,27 @@ function darken(hex, amt){
   let r=(n>>16)&255, g=(n>>8)&255, b=n&255;
   r=Math.max(0,r-amt); g=Math.max(0,g-amt); b=Math.max(0,b-amt);
   return `rgb(${r},${g},${b})`;
+}
+
+function drawMazeWall(ctx, f){
+  ctx.save();
+  ctx.fillStyle = "#8B5A2B";
+  ctx.fillRect(f.x,f.y,f.w,f.h);
+  ctx.strokeStyle = "#6E4423"; ctx.lineWidth=2;
+  ctx.strokeRect(f.x+1,f.y+1,f.w-2,f.h-2);
+  // kleine Ziegel-Textur
+  ctx.strokeStyle = "rgba(0,0,0,0.15)";
+  const vertical = f.h > f.w;
+  if(vertical){
+    for(let y=f.y+14; y<f.y+f.h; y+=14){
+      ctx.beginPath(); ctx.moveTo(f.x,y); ctx.lineTo(f.x+f.w,y); ctx.stroke();
+    }
+  } else {
+    for(let x=f.x+14; x<f.x+f.w; x+=14){
+      ctx.beginPath(); ctx.moveTo(x,f.y); ctx.lineTo(x,f.y+f.h); ctx.stroke();
+    }
+  }
+  ctx.restore();
 }
 
 function drawFurniturePiece(ctx, f){
@@ -765,9 +873,10 @@ function drawRoom(){
   else ctx.ellipse(room.hole.x, room.hole.y, hs*0.9, hs*0.6,0,0,Math.PI*2);
   ctx.fill();
 
-  // Möbel
+  // Möbel & Labyrinthwände
   for(const f of room.furniture){
-    drawFurniturePiece(ctx, f);
+    if(f.type==="wand") drawMazeWall(ctx, f);
+    else drawFurniturePiece(ctx, f);
   }
 
   // Fernseher
