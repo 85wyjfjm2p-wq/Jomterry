@@ -1,0 +1,748 @@
+"use strict";
+
+/* ============================================================
+   JOM & TERRY – Katz-und-Maus PWA
+   ============================================================ */
+
+/* ---------- Skins ---------- */
+const CAT_SKINS = {
+  male: [
+    {name:"Rufus",   body:"#E8843A", belly:"#FFE3C2", accent:"#7A3E14", eye:"#3D6BFF", accessory:"cap"},
+    {name:"Schiefer",body:"#8C97A6", belly:"#E8ECEF", accent:"#4A5560", eye:"#4CAF50", accessory:"bandana"},
+    {name:"Onyx",    body:"#3A3542", belly:"#6D6478", accent:"#1E1B24", eye:"#FFD54C", accessory:"tuft"}
+  ],
+  female: [
+    {name:"Blume",   body:"#F4A6C1", belly:"#FFE8F0", accent:"#C15F86", eye:"#8E5DB8", accessory:"flower"},
+    {name:"Sahne",   body:"#F3E0B8", belly:"#FFF8E8", accent:"#C9A25A", eye:"#3D6BFF", accessory:"bow"},
+    {name:"Mango",   body:"#FFB74C", belly:"#FFE9C2", accent:"#C97B1E", eye:"#4CAF50", accessory:"lashes"}
+  ]
+};
+const MOUSE_SKINS = {
+  male: [
+    {name:"Keks",  body:"#C99B6A", belly:"#F3E2C8", accent:"#8A6238", eye:"#2B2140", accessory:"cap"},
+    {name:"Asche", body:"#B7B0C2", belly:"#EDEAF2", accent:"#7A7488", eye:"#2B2140", accessory:"glasses"},
+    {name:"Kakao", body:"#7A5A44", belly:"#D8BFA0", accent:"#4E3826", eye:"#2B2140", accessory:"tuft"}
+  ],
+  female: [
+    {name:"Beere",  body:"#E88AA8", belly:"#FFE0EA", accent:"#B9506F", eye:"#2B2140", accessory:"bow"},
+    {name:"Vanille",body:"#F3D9A6", belly:"#FFF6E4", accent:"#C9A85E", eye:"#2B2140", accessory:"flower"},
+    {name:"Lilie",  body:"#C9A6E8", belly:"#F0E4FF", accent:"#8E5DB8", eye:"#2B2140", accessory:"lashes"}
+  ]
+};
+
+/* ---------- Zeichnen ---------- */
+function drawCat(ctx, cx, cy, s, skin, facing, phase, sitting){
+  ctx.save();
+  ctx.translate(cx, cy);
+  const flip = facing === "left" ? -1 : 1;
+  ctx.scale(flip,1);
+  const legSwing = sitting ? 0 : Math.sin(phase*2)*0.28*s;
+  const tailWag = Math.sin(phase*1.3)*0.35;
+
+  // Schwanz
+  ctx.strokeStyle = skin.body; ctx.lineWidth = s*0.22; ctx.lineCap="round";
+  ctx.beginPath();
+  ctx.moveTo(-s*0.35, s*0.05);
+  ctx.quadraticCurveTo(-s*0.95, s*0.15+Math.sin(phase)*s*0.1, -s*0.85+tailWag*s*0.3, -s*0.55-Math.sin(phase)*s*0.1);
+  ctx.stroke();
+
+  // Beine hinten
+  ctx.fillStyle = skin.accent;
+  roundRect(ctx,-s*0.32+legSwing,s*0.55,s*0.22,s*0.42,s*0.1); ctx.fill();
+  roundRect(ctx, s*0.10-legSwing,s*0.55,s*0.22,s*0.42,s*0.1); ctx.fill();
+
+  // Körper
+  ctx.fillStyle = skin.body;
+  roundRect(ctx,-s*0.4,-s*0.05,s*0.8,s*0.7,s*0.3); ctx.fill();
+  // Bauch
+  ctx.fillStyle = skin.belly;
+  ctx.beginPath(); ctx.ellipse(0,s*0.32,s*0.24,s*0.28,0,0,Math.PI*2); ctx.fill();
+
+  // Arme
+  ctx.fillStyle = skin.body;
+  roundRect(ctx,-s*0.48,s*0.02+ -legSwing*0.6,s*0.16,s*0.4,s*0.08); ctx.fill();
+  roundRect(ctx, s*0.32,s*0.02+ legSwing*0.6,s*0.16,s*0.4,s*0.08); ctx.fill();
+
+  // Kopf
+  ctx.fillStyle = skin.body;
+  ctx.beginPath(); ctx.arc(0,-s*0.42,s*0.42,0,Math.PI*2); ctx.fill();
+  // Ohren
+  ctx.beginPath();
+  ctx.moveTo(-s*0.36,-s*0.66); ctx.lineTo(-s*0.5,-s*1.05); ctx.lineTo(-s*0.14,-s*0.78); ctx.closePath(); ctx.fill();
+  ctx.moveTo(s*0.36,-s*0.66); ctx.lineTo(s*0.5,-s*1.05); ctx.lineTo(s*0.14,-s*0.78); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = skin.belly;
+  ctx.beginPath(); ctx.moveTo(-s*0.33,-s*0.7); ctx.lineTo(-s*0.4,-s*0.92); ctx.lineTo(-s*0.2,-s*0.78); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(s*0.33,-s*0.7); ctx.lineTo(s*0.4,-s*0.92); ctx.lineTo(s*0.2,-s*0.78); ctx.closePath(); ctx.fill();
+
+  // Augen
+  ctx.fillStyle="#fff";
+  ctx.beginPath(); ctx.arc(-s*0.15,-s*0.44,s*0.13,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(s*0.15,-s*0.44,s*0.13,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle=skin.eye;
+  ctx.beginPath(); ctx.arc(-s*0.15,-s*0.44,s*0.07,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(s*0.15,-s*0.44,s*0.07,0,Math.PI*2); ctx.fill();
+  // Nase
+  ctx.fillStyle=skin.accent;
+  ctx.beginPath(); ctx.moveTo(-s*0.05,-s*0.3); ctx.lineTo(s*0.05,-s*0.3); ctx.lineTo(0,-s*0.24); ctx.closePath(); ctx.fill();
+
+  drawAccessory(ctx, skin.accessory, s, skin.accent, "cat");
+  ctx.restore();
+}
+
+function drawMouse(ctx, cx, cy, s, skin, facing, phase, sitting){
+  ctx.save();
+  ctx.translate(cx, cy);
+  const flip = facing === "left" ? -1 : 1;
+  ctx.scale(flip,1);
+  const legSwing = sitting ? 0 : Math.sin(phase*2)*0.26*s;
+  const tailWag = Math.sin(phase*1.3)*0.3;
+
+  // Schwanz
+  ctx.strokeStyle = skin.accent; ctx.lineWidth = s*0.07; ctx.lineCap="round";
+  ctx.beginPath();
+  ctx.moveTo(-s*0.3, s*0.5);
+  ctx.quadraticCurveTo(-s*0.7, s*0.6+tailWag*s*0.2, -s*0.55, s*0.95);
+  ctx.stroke();
+
+  // Beine
+  ctx.fillStyle = skin.accent;
+  ctx.beginPath(); ctx.ellipse(-s*0.18+legSwing, s*0.78, s*0.14, s*0.16,0,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse( s*0.18-legSwing, s*0.78, s*0.14, s*0.16,0,0,Math.PI*2); ctx.fill();
+
+  // Körper (rundlich)
+  ctx.fillStyle = skin.body;
+  ctx.beginPath(); ctx.ellipse(0,s*0.32,s*0.4,s*0.46,0,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle = skin.belly;
+  ctx.beginPath(); ctx.ellipse(0,s*0.4,s*0.22,s*0.28,0,0,Math.PI*2); ctx.fill();
+
+  // Arme
+  ctx.fillStyle = skin.body;
+  ctx.beginPath(); ctx.ellipse(-s*0.42,s*0.14-legSwing*0.5,s*0.1,s*0.18,0.3,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse( s*0.42,s*0.14+legSwing*0.5,s*0.1,s*0.18,-0.3,0,Math.PI*2); ctx.fill();
+
+  // Kopf
+  ctx.fillStyle = skin.body;
+  ctx.beginPath(); ctx.arc(0,-s*0.28,s*0.36,0,Math.PI*2); ctx.fill();
+  // Ohren groß & rund
+  ctx.fillStyle = skin.body;
+  ctx.beginPath(); ctx.arc(-s*0.34,-s*0.56,s*0.22,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc( s*0.34,-s*0.56,s*0.22,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle = skin.belly;
+  ctx.beginPath(); ctx.arc(-s*0.34,-s*0.56,s*0.12,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc( s*0.34,-s*0.56,s*0.12,0,Math.PI*2); ctx.fill();
+
+  // Augen groß
+  ctx.fillStyle="#fff";
+  ctx.beginPath(); ctx.arc(-s*0.13,-s*0.3,s*0.13,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(s*0.13,-s*0.3,s*0.13,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle=skin.eye;
+  ctx.beginPath(); ctx.arc(-s*0.13,-s*0.28,s*0.075,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(s*0.13,-s*0.28,s*0.075,0,Math.PI*2); ctx.fill();
+  // Nase
+  ctx.fillStyle=skin.accent;
+  ctx.beginPath(); ctx.ellipse(0,-s*0.14,s*0.05,s*0.035,0,0,Math.PI*2); ctx.fill();
+
+  drawAccessory(ctx, skin.accessory, s, skin.accent, "mouse");
+  ctx.restore();
+}
+
+function drawAccessory(ctx, type, s, accentColor, kind){
+  const headY = kind==="cat" ? -s*0.42 : -s*0.28;
+  ctx.fillStyle = "#FF6B6B";
+  if(type==="cap"){
+    ctx.fillStyle="#FF6B6B";
+    roundRect(ctx,-s*0.32,headY-s*0.55,s*0.64,s*0.16,s*0.08); ctx.fill();
+    ctx.beginPath(); ctx.arc(0,headY-s*0.5,s*0.3,Math.PI,0); ctx.fill();
+  } else if(type==="bandana"){
+    ctx.fillStyle="#6EC6E8";
+    ctx.beginPath(); ctx.moveTo(-s*0.3,headY-s*0.1); ctx.lineTo(s*0.3,headY-s*0.1);
+    ctx.lineTo(0,headY+s*0.1); ctx.closePath(); ctx.fill();
+  } else if(type==="bow"){
+    ctx.fillStyle="#FF6B6B";
+    ctx.beginPath(); ctx.moveTo(s*0.18,headY-s*0.5);
+    ctx.lineTo(s*0.36,headY-s*0.62); ctx.lineTo(s*0.36,headY-s*0.38); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(s*0.18,headY-s*0.5);
+    ctx.lineTo(0,headY-s*0.62); ctx.lineTo(0,headY-s*0.38); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.arc(s*0.18,headY-s*0.5,s*0.06,0,Math.PI*2); ctx.fill();
+  } else if(type==="flower"){
+    ctx.fillStyle="#FF6B6B";
+    for(let i=0;i<5;i++){
+      const a=i*(Math.PI*2/5);
+      ctx.beginPath(); ctx.ellipse(s*0.22+Math.cos(a)*s*0.08, headY-s*0.55+Math.sin(a)*s*0.08, s*0.06,s*0.045,a,0,Math.PI*2); ctx.fill();
+    }
+    ctx.fillStyle="#FFD54C";
+    ctx.beginPath(); ctx.arc(s*0.22,headY-s*0.55,s*0.045,0,Math.PI*2); ctx.fill();
+  } else if(type==="lashes"){
+    ctx.strokeStyle="#2B2140"; ctx.lineWidth=s*0.02;
+    ctx.beginPath(); ctx.moveTo(-s*0.22,headY-s*0.08); ctx.lineTo(-s*0.28,headY-s*0.14); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(s*0.22,headY-s*0.08); ctx.lineTo(s*0.28,headY-s*0.14); ctx.stroke();
+  } else if(type==="glasses"){
+    ctx.strokeStyle="#2B2140"; ctx.lineWidth=s*0.03;
+    ctx.beginPath(); ctx.arc(-s*0.13,headY+s*0.02,s*0.13,0,Math.PI*2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(s*0.13,headY+s*0.02,s*0.13,0,Math.PI*2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-s*0.01,headY+s*0.02); ctx.lineTo(s*0.01,headY+s*0.02); ctx.stroke();
+  } else if(type==="tuft"){
+    ctx.fillStyle=accentColor;
+    ctx.beginPath(); ctx.moveTo(-s*0.06,headY-s*0.4); ctx.lineTo(0,headY-s*0.62); ctx.lineTo(s*0.06,headY-s*0.4); ctx.closePath(); ctx.fill();
+  }
+}
+
+function roundRect(ctx,x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);
+  ctx.arcTo(x+w,y,x+w,y+h,r);
+  ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r);
+  ctx.arcTo(x,y,x+w,y,r);
+  ctx.closePath();
+}
+
+function drawCharacter(ctx,type,cx,cy,s,skin,facing,phase,sitting){
+  if(type==="cat") drawCat(ctx,cx,cy,s,skin,facing,phase,sitting);
+  else drawMouse(ctx,cx,cy,s,skin,facing,phase,sitting);
+}
+
+/* ---------- Menü-Vorschauen ---------- */
+function renderPreview(canvas, type, skin){
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  drawCharacter(ctx,type,canvas.width/2,canvas.height*0.62,canvas.width*0.55,skin,"right",1.3,true);
+}
+
+/* ---------- State ---------- */
+const State = {
+  role: null,          // 'cat' | 'mouse'
+  gender: "male",
+  skinIndex: 0,
+  level: 1,
+};
+
+const screens = {};
+document.querySelectorAll(".screen").forEach(el=>screens[el.id]=el);
+function showScreen(id){
+  Object.values(screens).forEach(s=>s.classList.remove("active"));
+  screens[id].classList.add("active");
+}
+
+/* Rollen-Auswahl Vorschauen */
+const roleCatCanvas = document.querySelector("#roleCat canvas");
+const roleMouseCanvas = document.querySelector("#roleMouse canvas");
+renderPreview(roleCatCanvas,"cat",CAT_SKINS.male[0]);
+renderPreview(roleMouseCanvas,"mouse",MOUSE_SKINS.male[0]);
+
+document.getElementById("roleCat").addEventListener("click",()=>selectRole("cat"));
+document.getElementById("roleMouse").addEventListener("click",()=>selectRole("mouse"));
+function selectRole(role){
+  State.role = role;
+  document.getElementById("roleCat").classList.toggle("selected", role==="cat");
+  document.getElementById("roleMouse").classList.toggle("selected", role==="mouse");
+}
+selectRole("mouse");
+
+document.getElementById("btnPlay").addEventListener("click", ()=>showScreen("screen-role"));
+document.getElementById("btnRoleNext").addEventListener("click", ()=>{ buildSkinGrid(); showScreen("screen-skin"); });
+document.getElementById("btnSkinBack").addEventListener("click", ()=>showScreen("screen-role"));
+document.getElementById("btnSkinNext").addEventListener("click", ()=>{ State.level=1; startGame(); });
+
+document.getElementById("genderMale").addEventListener("click",()=>{ State.gender="male"; State.skinIndex=0; buildSkinGrid(); });
+document.getElementById("genderFemale").addEventListener("click",()=>{ State.gender="female"; State.skinIndex=0; buildSkinGrid(); });
+
+function buildSkinGrid(){
+  const grid = document.getElementById("skinGrid");
+  grid.innerHTML = "";
+  const skins = (State.role==="cat"?CAT_SKINS:MOUSE_SKINS)[State.gender];
+  skins.forEach((skin,i)=>{
+    const btn = document.createElement("div");
+    btn.className = "skinbtn" + (i===State.skinIndex?" selected":"");
+    const cv = document.createElement("canvas");
+    cv.width=140; cv.height=150;
+    btn.appendChild(cv);
+    const label = document.createElement("div");
+    label.style.fontWeight="800"; label.style.color="#2B2140"; label.textContent = skin.name;
+    btn.appendChild(label);
+    btn.addEventListener("click",()=>{
+      State.skinIndex = i;
+      [...grid.children].forEach(c=>c.classList.remove("selected"));
+      btn.classList.add("selected");
+    });
+    grid.appendChild(btn);
+    renderPreview(cv, State.role, skin);
+  });
+}
+
+function currentPlayerSkin(){
+  return (State.role==="cat"?CAT_SKINS:MOUSE_SKINS)[State.gender][State.skinIndex];
+}
+function opponentSkin(){
+  // KI bekommt eine feste, unterscheidbare Optik
+  const oppType = State.role==="cat"?"mouse":"cat";
+  const g = State.gender==="male"?"female":"male";
+  return (oppType==="cat"?CAT_SKINS:MOUSE_SKINS)[g][1];
+}
+
+/* ============================================================
+   SPIEL
+   ============================================================ */
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+let W=0,H=0;
+function resize(){
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+}
+window.addEventListener("resize", resize);
+resize();
+
+const WALL = 18; // Wanddicke
+
+let room; // {furniture, hole, dog, tv}
+let player, ai; // Entitäten
+let running = false;
+let lastTime = 0;
+
+function rand(min,max){ return min + Math.random()*(max-min); }
+function rectsOverlap(a,b,pad=0){
+  return !(a.x+a.w+pad < b.x || b.x+b.w+pad < a.x || a.y+a.h+pad < b.y || b.y+b.h+pad < a.y);
+}
+
+function generateRoom(level){
+  const furnCount = Math.min(6 + level, 15);
+  const furniture = [];
+  const margin = WALL + 20;
+
+  // grobes Raster für Erreichbarkeits-Check
+  const cell = 40;
+  const cols = Math.floor((W-2*margin)/cell);
+  const rows = Math.floor((H-2*margin)/cell);
+
+  function tryPlaceFurniture(){
+    for(let attempt=0; attempt<60; attempt++){
+      const fw = rand(50,110), fh = rand(50,110);
+      const fx = rand(margin, W-margin-fw);
+      const fy = rand(margin, H-margin-fh);
+      const rect = {x:fx,y:fy,w:fw,h:fh};
+      let ok = true;
+      for(const f of furniture){ if(rectsOverlap(rect,f,26)){ ok=false; break; } }
+      if(ok) return rect;
+    }
+    return null;
+  }
+  for(let i=0;i<furnCount;i++){
+    const r = tryPlaceFurniture();
+    if(r) furniture.push(r);
+  }
+
+  // Loch an zufälliger Wand (nicht Ecke)
+  const wallSide = Math.floor(rand(0,4));
+  let hole;
+  if(wallSide===0) hole = {x: rand(margin+40,W-margin-40), y: WALL, side:"top"};
+  else if(wallSide===1) hole = {x: rand(margin+40,W-margin-40), y: H-WALL, side:"bottom"};
+  else if(wallSide===2) hole = {x: WALL, y: rand(margin+40,H-margin-40), side:"left"};
+  else hole = {x: W-WALL, y: rand(margin+40,H-margin-40), side:"right"};
+
+  // Hund & Fernseher an freien Stellen
+  function freeSpot(avoid){
+    for(let attempt=0; attempt<80; attempt++){
+      const x = rand(margin+30,W-margin-30), y = rand(margin+30,H-margin-30);
+      let ok = true;
+      for(const f of furniture){ if(x>f.x-30&&x<f.x+f.w+30&&y>f.y-30&&y<f.y+f.h+30){ ok=false; break; } }
+      for(const a of avoid){ if(Math.hypot(x-a.x,y-a.y)<120) ok=false; }
+      if(ok) return {x,y};
+    }
+    return {x:W/2,y:H/2};
+  }
+  const dogSpot = freeSpot([{x:hole.x,y:hole.y}]);
+  const tvSpot = freeSpot([{x:hole.x,y:hole.y},dogSpot]);
+
+  return {furniture, hole, dog:{...dogSpot,awake:false,timer:0}, tv:{...tvSpot,on:false,timer:0}};
+}
+
+function reachable(from, to, furniture){
+  // einfache Sichtprüfung über Gitter-BFS
+  const cell = 22;
+  const cols = Math.ceil(W/cell), rows = Math.ceil(H/cell);
+  const blocked = new Array(cols*rows).fill(false);
+  for(const f of furniture){
+    const x0=Math.max(0,Math.floor(f.x/cell)), x1=Math.min(cols-1,Math.floor((f.x+f.w)/cell));
+    const y0=Math.max(0,Math.floor(f.y/cell)), y1=Math.min(rows-1,Math.floor((f.y+f.h)/cell));
+    for(let yy=y0;yy<=y1;yy++) for(let xx=x0;xx<=x1;xx++) blocked[yy*cols+xx]=true;
+  }
+  const start = [Math.floor(from.x/cell), Math.floor(from.y/cell)];
+  const goal = [Math.floor(to.x/cell), Math.floor(to.y/cell)];
+  const seen = new Array(cols*rows).fill(false);
+  const q=[start]; seen[start[1]*cols+start[0]]=true;
+  while(q.length){
+    const [cx,cy]=q.shift();
+    if(cx===goal[0]&&cy===goal[1]) return true;
+    const nbrs=[[1,0],[-1,0],[0,1],[0,-1]];
+    for(const [dx,dy] of nbrs){
+      const nx=cx+dx, ny=cy+dy;
+      if(nx<0||ny<0||nx>=cols||ny>=rows) continue;
+      const idx=ny*cols+nx;
+      if(seen[idx]||blocked[idx]) continue;
+      seen[idx]=true; q.push([nx,ny]);
+    }
+  }
+  return false;
+}
+
+function setupLevel(level){
+  let attempt=0, r;
+  const mouseStart = {x:W/2, y:H/2};
+  do{
+    r = generateRoom(level);
+    attempt++;
+  } while(attempt<12 && !reachable(mouseStart, r.hole, r.furniture));
+  room = r;
+
+  const catEntity = {x: rand(120,W-120), y: rand(120,H-120), radius:24, type:"cat", dir:"right", phase:0, frozen:0};
+  const mouseEntity= {x: W/2, y: H/2, radius:18, type:"mouse", dir:"right", phase:0, frozen:0};
+
+  // genug Abstand zwischen Start-Positionen sicherstellen
+  while(Math.hypot(catEntity.x-mouseEntity.x, catEntity.y-mouseEntity.y) < 260){
+    catEntity.x = rand(80,W-80); catEntity.y = rand(80,H-80);
+  }
+
+  if(State.role==="cat"){
+    player = Object.assign(catEntity,{skin:currentPlayerSkin()});
+    ai = Object.assign(mouseEntity,{skin:opponentSkin(), campTimer:0});
+  } else {
+    player = Object.assign(mouseEntity,{skin:currentPlayerSkin()});
+    ai = Object.assign(catEntity,{skin:opponentSkin(), campTimer:0});
+  }
+
+  document.getElementById("hudLevel").textContent = "Level " + level;
+  document.getElementById("hudRole").textContent = "Du bist: " + (State.role==="cat"?"Katze":"Maus");
+}
+
+/* ---------- Geschwindigkeiten ---------- */
+const BASE_MOUSE_SPEED = 165; // px/s
+function catSpeedFactor(level){
+  const t = Math.max(0, Math.min(1, (level-1)/9));
+  return 0.8 + t*(1.1-0.8);
+}
+function speedOf(entity, level){
+  if(entity.type==="mouse") return BASE_MOUSE_SPEED;
+  return BASE_MOUSE_SPEED * catSpeedFactor(level);
+}
+
+/* ---------- Steuerung (virtueller Joystick) ---------- */
+const joyBase = document.getElementById("joyBase");
+const joyStick = document.getElementById("joyStick");
+let joyVec = {x:0,y:0};
+let joyActive=false, joyId=null, joyCenter={x:0,y:0};
+
+function joyStart(x,y,id){
+  joyActive=true; joyId=id;
+  const rect = joyBase.getBoundingClientRect();
+  joyCenter = {x:rect.left+rect.width/2, y:rect.top+rect.height/2};
+  joyMove(x,y);
+}
+function joyMove(x,y){
+  if(!joyActive) return;
+  let dx=x-joyCenter.x, dy=y-joyCenter.y;
+  const max=45;
+  const dist=Math.hypot(dx,dy);
+  if(dist>max){ dx=dx/dist*max; dy=dy/dist*max; }
+  joyStick.style.transform = `translate(${dx}px,${dy}px)`;
+  joyVec = {x:dx/max, y:dy/max};
+}
+function joyEnd(){
+  joyActive=false; joyId=null; joyVec={x:0,y:0};
+  joyStick.style.transform = "translate(0,0)";
+}
+joyBase.addEventListener("touchstart",e=>{const t=e.changedTouches[0]; joyStart(t.clientX,t.clientY,t.identifier); e.preventDefault();},{passive:false});
+joyBase.addEventListener("touchmove",e=>{ for(const t of e.changedTouches){ if(t.identifier===joyId) joyMove(t.clientX,t.clientY);} e.preventDefault();},{passive:false});
+joyBase.addEventListener("touchend",e=>{ for(const t of e.changedTouches){ if(t.identifier===joyId) joyEnd();} },{passive:false});
+joyBase.addEventListener("mousedown",e=>{ joyStart(e.clientX,e.clientY,"mouse"); });
+window.addEventListener("mousemove",e=>{ if(joyId==="mouse") joyMove(e.clientX,e.clientY); });
+window.addEventListener("mouseup",e=>{ if(joyId==="mouse") joyEnd(); });
+
+const actionBtn = document.getElementById("actionBtn");
+actionBtn.addEventListener("click", onAction);
+actionBtn.addEventListener("touchstart", e=>{ onAction(); e.preventDefault(); },{passive:false});
+
+function onAction(){
+  if(!running) return;
+  if(player.type!=="mouse") return;
+  const d = Math.hypot(player.x-room.tv.x, player.y-room.tv.y);
+  if(d < 70 && !room.tv.on){
+    room.tv.on = true; room.tv.timer = 3.0;
+    ai.frozen = Math.max(ai.frozen, 3.0);
+  }
+}
+
+/* ---------- Kollision mit Möbeln ---------- */
+function collideFurniture(entity, nx, ny){
+  const r = entity.radius;
+  for(const f of room.furniture){
+    const cx = Math.max(f.x, Math.min(nx, f.x+f.w));
+    const cy = Math.max(f.y, Math.min(ny, f.y+f.h));
+    const dx = nx-cx, dy = ny-cy;
+    const d = Math.hypot(dx,dy);
+    if(d < r){
+      const push = (r-d)+0.5;
+      if(d===0){ nx += r; }
+      else { nx += dx/d*push; ny += dy/d*push; }
+    }
+  }
+  nx = Math.max(WALL+r, Math.min(W-WALL-r, nx));
+  ny = Math.max(WALL+r, Math.min(H-WALL-r, ny));
+  return {x:nx,y:ny};
+}
+
+function lineOfSightBlocked(x1,y1,x2,y2){
+  const steps = 20;
+  for(let i=1;i<steps;i++){
+    const t=i/steps;
+    const px=x1+(x2-x1)*t, py=y1+(y2-y1)*t;
+    for(const f of room.furniture){
+      if(px>f.x&&px<f.x+f.w&&py>f.y&&py<f.y+f.h) return true;
+    }
+  }
+  return false;
+}
+
+/* ---------- KI ---------- */
+function updateAI(dt){
+  if(ai.frozen>0){ ai.frozen -= dt; return; }
+  const speed = speedOf(ai, State.level);
+  let tx, ty;
+
+  if(ai.type==="cat"){
+    // Katze jagt Maus, meidet Campen am Loch
+    const distHole = Math.hypot(ai.x-room.hole.x, ai.y-room.hole.y);
+    const mouseDistHole = Math.hypot(player.x-room.hole.x, player.y-room.hole.y);
+    if(distHole < 130){
+      ai.campTimer += dt;
+    } else {
+      ai.campTimer = 0;
+    }
+    if(ai.campTimer > 8){
+      // von Loch wegbewegen bis mind. Maus-Abstand erreicht
+      const away = Math.atan2(ai.y-room.hole.y, ai.x-room.hole.x);
+      tx = room.hole.x + Math.cos(away)*Math.max(mouseDistHole,140);
+      ty = room.hole.y + Math.sin(away)*Math.max(mouseDistHole,140);
+      if(distHole >= mouseDistHole) ai.campTimer = 0;
+    } else {
+      tx = player.x; ty = player.y;
+    }
+  } else {
+    // Maus KI: Richtung Loch, weicht der Katze aus / versteckt sich
+    const catNear = Math.hypot(ai.x-player.x, ai.y-player.y) < 240;
+    const seen = catNear && !lineOfSightBlocked(player.x,player.y,ai.x,ai.y);
+    if(seen){
+      // nächstes Möbelstück als Deckung suchen
+      let best=null, bestD=Infinity;
+      for(const f of room.furniture){
+        const fx=f.x+f.w/2, fy=f.y+f.h/2;
+        const d=Math.hypot(ai.x-fx,ai.y-fy);
+        if(d<bestD){bestD=d; best={x:fx,y:fy};}
+      }
+      if(best){ tx=best.x; ty=best.y; } else { tx=room.hole.x; ty=room.hole.y; }
+      // TV nutzen wenn Katze sehr nah
+      if(Math.hypot(ai.x-player.x,ai.y-player.y)<150 && !room.tv.on && Math.hypot(ai.x-room.tv.x,ai.y-room.tv.y)<300){
+        tx = room.tv.x; ty = room.tv.y;
+        if(Math.hypot(ai.x-room.tv.x,ai.y-room.tv.y)<70){
+          room.tv.on = true; room.tv.timer = 3.0; player.frozen = Math.max(player.frozen,3.0);
+        }
+      }
+    } else {
+      tx = room.hole.x; ty = room.hole.y;
+    }
+  }
+
+  let dx=tx-ai.x, dy=ty-ai.y;
+  const d=Math.hypot(dx,dy)||1;
+  dx/=d; dy/=d;
+
+  // einfache Ausweich-Steuerung um Möbel
+  let moveX=dx, moveY=dy;
+  for(const f of room.furniture){
+    const cx=f.x+f.w/2, cy=f.y+f.h/2;
+    const dd=Math.hypot(ai.x-cx,ai.y-cy);
+    if(dd < Math.max(f.w,f.h)*0.8+40){
+      const away=Math.atan2(ai.y-cy,ai.x-cx);
+      moveX += Math.cos(away)*0.6;
+      moveY += Math.sin(away)*0.6;
+    }
+  }
+  const mlen=Math.hypot(moveX,moveY)||1;
+  moveX/=mlen; moveY/=mlen;
+
+  ai.dir = moveX<0?"left":"right";
+  const nx = ai.x + moveX*speed*dt;
+  const ny = ai.y + moveY*speed*dt;
+  const res = collideFurniture(ai,nx,ny);
+  ai.x=res.x; ai.y=res.y;
+  ai.phase += dt*6;
+
+  // Hund prüfen für Katze
+  checkDog(ai);
+}
+
+function checkDog(catEntity){
+  if(catEntity.type!=="cat") return;
+  const d = Math.hypot(catEntity.x-room.dog.x, catEntity.y-room.dog.y);
+  if(d < 60 && room.dog.timer<=0){
+    room.dog.awake = true;
+    room.dog.timer = 3.0;
+    catEntity.frozen = Math.max(catEntity.frozen, 3.0);
+  }
+}
+
+/* ---------- Update Spieler ---------- */
+function updatePlayer(dt){
+  if(player.frozen>0){ player.frozen -= dt; return; }
+  const speed = speedOf(player, State.level);
+  const len = Math.hypot(joyVec.x,joyVec.y);
+  if(len > 0.15){
+    player.dir = joyVec.x<0?"left":"right";
+    const nx = player.x + joyVec.x*speed*dt;
+    const ny = player.y + joyVec.y*speed*dt;
+    const res = collideFurniture(player,nx,ny);
+    player.x=res.x; player.y=res.y;
+    player.phase += dt*6;
+  }
+  checkDog(player);
+}
+
+/* ---------- Zeichnen der Szene ---------- */
+function drawRoom(){
+  ctx.fillStyle = "#EADFC2";
+  ctx.fillRect(0,0,W,H);
+  // Bodenmuster
+  ctx.strokeStyle="rgba(139,90,43,0.12)"; ctx.lineWidth=1;
+  for(let x=0;x<W;x+=48){ ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,H); ctx.stroke(); }
+  for(let y=0;y<H;y+=48){ ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke(); }
+
+  // Wände
+  ctx.fillStyle = "#8B5A2B";
+  ctx.fillRect(0,0,W,WALL);
+  ctx.fillRect(0,H-WALL,W,WALL);
+  ctx.fillRect(0,0,WALL,H);
+  ctx.fillRect(W-WALL,0,WALL,H);
+
+  // Loch ausschneiden
+  ctx.fillStyle = "#2B2140";
+  const hs = 34;
+  ctx.beginPath();
+  if(room.hole.side==="top"||room.hole.side==="bottom") ctx.ellipse(room.hole.x, room.hole.y, hs*0.6, hs*0.9,0,0,Math.PI*2);
+  else ctx.ellipse(room.hole.x, room.hole.y, hs*0.9, hs*0.6,0,0,Math.PI*2);
+  ctx.fill();
+
+  // Möbel
+  for(const f of room.furniture){
+    ctx.fillStyle = "#C98A4B";
+    roundRect(ctx,f.x,f.y,f.w,f.h,10); ctx.fill();
+    ctx.strokeStyle="#8B5A2B"; ctx.lineWidth=3; ctx.stroke();
+    ctx.fillStyle="rgba(255,255,255,0.15)";
+    roundRect(ctx,f.x+6,f.y+6,f.w-12,f.h*0.3,6); ctx.fill();
+  }
+
+  // Fernseher
+  ctx.save();
+  ctx.translate(room.tv.x, room.tv.y);
+  ctx.fillStyle = "#3A3542";
+  roundRect(ctx,-30,-22,60,44,6); ctx.fill();
+  ctx.fillStyle = room.tv.on ? "#7FE0FF" : "#1E1B24";
+  roundRect(ctx,-24,-16,48,32,4); ctx.fill();
+  ctx.restore();
+
+  // Hund
+  ctx.save();
+  ctx.translate(room.dog.x, room.dog.y);
+  ctx.fillStyle = room.dog.awake? "#C98A4B":"#B98A5A";
+  ctx.beginPath(); ctx.ellipse(0,0,32,20,0,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(-26,-6,14,12,0,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle="#2B2140";
+  if(room.dog.awake && room.dog.timer>0){
+    ctx.beginPath(); ctx.arc(-30,-8,3,0,Math.PI*2); ctx.fill();
+  } else {
+    ctx.fillRect(-34,-8,6,1.5);
+  }
+  ctx.restore();
+}
+
+function drawScene(){
+  drawRoom();
+  const catE = player.type==="cat"?player:ai;
+  const mouseE = player.type==="mouse"?player:ai;
+  // Maus zuerst (kleiner, dahinter wirkt ok), dann Katze
+  drawCharacter(ctx,"mouse",mouseE.x,mouseE.y,44,mouseE.skin,mouseE.dir,mouseE.phase, mouseE.frozen>0);
+  drawCharacter(ctx,"cat",catE.x,catE.y,64,catE.skin,catE.dir,catE.phase, catE.frozen>0);
+}
+
+/* ---------- Game Loop ---------- */
+function loop(ts){
+  if(!running) return;
+  const dt = Math.min(0.033, (ts-lastTime)/1000 || 0);
+  lastTime = ts;
+
+  if(room.dog.timer>0){ room.dog.timer -= dt; if(room.dog.timer<=0) room.dog.awake=false; }
+  if(room.tv.timer>0){ room.tv.timer -= dt; if(room.tv.timer<=0) room.tv.on=false; }
+
+  updatePlayer(dt);
+  updateAI(dt);
+
+  // Fangen prüfen
+  const catE = player.type==="cat"?player:ai;
+  const mouseE = player.type==="mouse"?player:ai;
+  const caught = Math.hypot(catE.x-mouseE.x, catE.y-mouseE.y) < (catE.radius+mouseE.radius-6);
+  const escaped = Math.hypot(mouseE.x-room.hole.x, mouseE.y-room.hole.y) < 36;
+
+  drawScene();
+
+  if(caught){ endRound(State.role==="cat"); return; }
+  if(escaped){ endRound(State.role==="mouse"); return; }
+
+  requestAnimationFrame(loop);
+}
+
+function endRound(playerWon){
+  running = false;
+  document.getElementById("controls").classList.remove("active");
+  document.getElementById("hud").classList.remove("active");
+  const overlay = document.getElementById("msgOverlay");
+  const title = document.getElementById("msgTitle");
+  const text = document.getElementById("msgText");
+  const btn = document.getElementById("msgBtn");
+  overlay.classList.add("active");
+  if(playerWon){
+    title.textContent = "🎉 Gewonnen!";
+    text.textContent = State.role==="cat" ? "Du hast die Maus geschnappt!" : "Du hast das Loch erreicht!";
+    btn.textContent = State.level<10 ? "Nächstes Level ▶" : "Nochmal von vorn ▶";
+    btn.onclick = ()=>{
+      overlay.classList.remove("active");
+      State.level = State.level<10 ? State.level+1 : 1;
+      startGame();
+    };
+  } else {
+    title.textContent = State.role==="cat" ? "😿 Maus entkommen!" : "😿 Gefangen!";
+    text.textContent = "Versuch's nochmal!";
+    btn.textContent = "Nochmal ▶";
+    btn.onclick = ()=>{
+      overlay.classList.remove("active");
+      startGame();
+    };
+  }
+}
+
+function startGame(){
+  Object.values(screens).forEach(s=>s.classList.remove("active"));
+  resize();
+  setupLevel(State.level);
+  document.getElementById("controls").classList.add("active");
+  document.getElementById("hud").classList.add("active");
+  document.getElementById("hudLevel").textContent = "Level " + State.level;
+  running = true;
+  lastTime = 0;
+  requestAnimationFrame(loop);
+}
+
+/* ---------- Service Worker ---------- */
+if("serviceWorker" in navigator){
+  window.addEventListener("load", ()=>{
+    navigator.serviceWorker.register("sw.js").catch(()=>{});
+  });
+}
